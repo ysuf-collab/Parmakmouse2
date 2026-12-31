@@ -30,7 +30,7 @@ jobs:
 
           cat > gradle.properties <<'EOF'
           android.useAndroidX=true
-          org.gradle.jvmargs=-Xmx3g
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
           EOF
 
           cat > app/build.gradle <<'EOF'
@@ -66,6 +66,7 @@ jobs:
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
               <application android:label="Parmak Mouse">
+                  <uses-native-library android:name="libOpenCL.so" android:required="false"/>
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
@@ -110,7 +111,7 @@ jobs:
 
           public class CursorService extends AccessibilityService {
               static volatile CursorService aktif;
-              private static final int BOY = 60;
+              private static final int BOY = 80;
               private View imlec;
               private WindowManager.LayoutParams lp;
               private WindowManager wm;
@@ -121,8 +122,22 @@ jobs:
                   imlec = new View(this) {
                       final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
                       @Override protected void onDraw(Canvas c) {
-                          p.setColor(Color.RED);
-                          c.drawCircle(BOY / 2f, BOY / 2f, BOY / 4f, p);
+                          Path ok = new Path();
+                          ok.moveTo(3, 3);
+                          ok.lineTo(3, 62);
+                          ok.lineTo(18, 48);
+                          ok.lineTo(29, 74);
+                          ok.lineTo(42, 68);
+                          ok.lineTo(31, 44);
+                          ok.lineTo(52, 44);
+                          ok.close();
+                          p.setStyle(Paint.Style.FILL);
+                          p.setColor(Color.WHITE);
+                          c.drawPath(ok, p);
+                          p.setStyle(Paint.Style.STROKE);
+                          p.setStrokeWidth(5);
+                          p.setColor(Color.BLACK);
+                          c.drawPath(ok, p);
                       }
                   };
                   lp = new WindowManager.LayoutParams(BOY, BOY,
@@ -147,8 +162,8 @@ jobs:
                       Rect r = wm.getMaximumWindowMetrics().getBounds();
                       x = ox * (r.width() - 1);
                       y = oy * (r.height() - 1);
-                      lp.x = (int) x - BOY / 2;
-                      lp.y = (int) y - BOY / 2;
+                      lp.x = (int) x - 3;
+                      lp.y = (int) y - 3;
                       imlec.setVisibility(View.VISIBLE);
                       wm.updateViewLayout(imlec, lp);
                   });
@@ -156,6 +171,31 @@ jobs:
 
               void gizle() {
                   imlec.post(() -> imlec.setVisibility(View.GONE));
+              }
+
+              void kaydir(boolean sonraki) {
+                  imlec.post(() -> {
+                      Rect r = wm.getMaximumWindowMetrics().getBounds();
+                      Path yol = new Path();
+                      yol.moveTo(r.width() / 2f, r.height() * (sonraki ? 0.75f : 0.3f));
+                      yol.lineTo(r.width() / 2f, r.height() * (sonraki ? 0.25f : 0.8f));
+                      dispatchGesture(new GestureDescription.Builder()
+                              .addStroke(new GestureDescription.StrokeDescription(yol, 0, 200))
+                              .build(), null, null);
+                  });
+              }
+
+              void begen() {
+                  imlec.post(() -> {
+                      Rect r = wm.getMaximumWindowMetrics().getBounds();
+                      Path yol = new Path();
+                      yol.moveTo(r.width() / 2f, r.height() / 2f);
+                      // cift dokunma = begeni
+                      dispatchGesture(new GestureDescription.Builder()
+                              .addStroke(new GestureDescription.StrokeDescription(yol, 0, 50))
+                              .addStroke(new GestureDescription.StrokeDescription(yol, 150, 50))
+                              .build(), null, null);
+                  });
               }
 
               void tikla() {
@@ -195,6 +235,7 @@ jobs:
           import com.google.mediapipe.framework.image.BitmapImageBuilder;
           import com.google.mediapipe.tasks.components.containers.NormalizedLandmark;
           import com.google.mediapipe.tasks.core.BaseOptions;
+          import com.google.mediapipe.tasks.core.Delegate;
           import com.google.mediapipe.tasks.vision.core.RunningMode;
           import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker;
           import java.util.List;
@@ -205,6 +246,8 @@ jobs:
               private ProcessCameraProvider kamera;
               private HandLandmarker el;
               private long sonZaman;
+              private boolean gpu;
+              private final Reels reels = new Reels();
               private float sx = -1, sy;
               private boolean basili, hazir, kapandi;
 
@@ -219,13 +262,7 @@ jobs:
                           .build();
                   startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
 
-                  el = HandLandmarker.createFromOptions(this,
-                          HandLandmarker.HandLandmarkerOptions.builder()
-                                  .setBaseOptions(BaseOptions.builder()
-                                          .setModelAssetPath("hand_landmarker.task").build())
-                                  .setRunningMode(RunningMode.VIDEO)
-                                  .setNumHands(1)
-                                  .build());
+                  is.execute(() -> kur(true));
 
                   ListenableFuture<ProcessCameraProvider> f = ProcessCameraProvider.getInstance(this);
                   f.addListener(() -> {
@@ -233,7 +270,7 @@ jobs:
                       try {
                           kamera = f.get();
                           ImageAnalysis a = new ImageAnalysis.Builder()
-                                  .setTargetResolution(new Size(480, 640))
+                                  .setTargetResolution(new Size(240, 320))
                                   .setTargetRotation(Surface.ROTATION_0)
                                   .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                                   .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -246,9 +283,29 @@ jobs:
                   }, getMainExecutor());
               }
 
+              private void kur(boolean gpuDene) {
+                  try {
+                      el = HandLandmarker.createFromOptions(this,
+                              HandLandmarker.HandLandmarkerOptions.builder()
+                                      .setBaseOptions(BaseOptions.builder()
+                                              .setModelAssetPath("hand_landmarker.task")
+                                              .setDelegate(gpuDene ? Delegate.GPU : Delegate.CPU)
+                                              .build())
+                                      .setRunningMode(RunningMode.VIDEO)
+                                      .setNumHands(1)
+                                      .build());
+                      gpu = gpuDene;
+                  } catch (RuntimeException e) {
+                      if (gpuDene) kur(false);
+                      else stopSelf();
+                  }
+              }
+
               private void isle(ImageProxy g) {
                   try {
-                      if (kapandi) return;
+                      if (kapandi || el == null) return;
+                      // saniyede en fazla 20 kare: telefon isinmaz, kasmaz
+                      if (SystemClock.uptimeMillis() - sonZaman < 50) return;
                       Bitmap ham = g.toBitmap();
                       Matrix m = new Matrix();
                       m.postRotate(g.getImageInfo().getRotationDegrees());
@@ -260,9 +317,22 @@ jobs:
                               el.detectForVideo(new BitmapImageBuilder(b).build(), t).landmarks();
                       CursorService c = CursorService.aktif;
                       if (c == null) return;
-                      if (eller.isEmpty()) { sifirla(c); return; }
+                      if (eller.isEmpty()) { reels.isle(0, t, c); sifirla(c); return; }
                       List<NormalizedLandmark> p = eller.get(0);
                       int w = b.getWidth(), h = b.getHeight();
+
+                      // Reels hareketleri
+                      int parmak = 0;
+                      boolean i1 = acik(p, 8, 6, w, h), i2 = acik(p, 12, 10, w, h);
+                      boolean i3 = acik(p, 16, 14, w, h), i4 = acik(p, 20, 18, w, h);
+                      if (i1 && i2 && !i3 && !i4) parmak = 2;
+                      else if (i1 && i2 && i3 && i4) parmak = 4;
+                      else if (!i1 && !i2 && !i3 && !i4
+                              && uzak(p, 4, 5, w, h) > uzak(p, 0, 9, w, h) * 0.7
+                              && p.get(4).y() < p.get(3).y() && p.get(4).y() < p.get(5).y() - 0.08f) {
+                          parmak = 1; // basparmak yukari
+                      }
+                      reels.isle(parmak, t, c);
 
                       // Sadece isaret parmagi acik olmali
                       if (!acik(p, 8, 6, w, h) || acik(p, 12, 10, w, h)
@@ -275,14 +345,18 @@ jobs:
                       float oy = sinirla((p.get(8).y() - 0.2f) / 0.6f);
                       if (sx < 0) { sx = ox; sy = oy; }
                       else if (Math.hypot(ox - sx, oy - sy) > 0.004) {
-                          sx += (ox - sx) * 0.35f;
-                          sy += (oy - sy) * 0.35f;
+                          // hizli harekette hizli, yavasta sabit
+                          float k = (float) Math.min(0.9, 0.3 + Math.hypot(ox - sx, oy - sy) * 5);
+                          sx += (ox - sx) * k;
+                          sy += (oy - sy) * k;
                       }
                       c.tasi(sx, sy);
 
                       double oran = uzak(p, 4, 5, w, h) / Math.max(uzak(p, 0, 9, w, h), 1);
                       if (oran > 0.60) { hazir = true; basili = false; }
                       else if (oran < 0.45 && hazir && !basili) { basili = true; c.tikla(); }
+                  } catch (RuntimeException e) {
+                      if (gpu) { el.close(); el = null; kur(false); }
                   } finally {
                       g.close();
                   }
@@ -311,11 +385,38 @@ jobs:
               @Override public void onDestroy() {
                   kapandi = true;
                   if (kamera != null) kamera.unbindAll();
-                  is.execute(() -> el.close());
+                  is.execute(() -> { if (el != null) el.close(); });
                   is.shutdown();
                   CursorService c = CursorService.aktif;
                   if (c != null) c.gizle();
                   super.onDestroy();
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/parmak/mouse/Reels.java <<'EOF'
+          package com.parmak.mouse;
+
+          // 2 parmak = sonraki video, acik el = onceki video, basparmak yukari = begen
+          final class Reels {
+              static volatile boolean acik = true;
+              private int son;
+              private long basla;
+              private boolean yapildi;
+
+              // hareket: 1 = begen, 2 = sonraki, 4 = onceki, 0 = yok
+              void isle(int parmak, long zaman, CursorService c) {
+                  if (parmak != son) {
+                      son = parmak;
+                      basla = zaman;
+                      yapildi = false;
+                      return;
+                  }
+                  // ayni hareket 0.35 saniye tutulunca bir kez kaydirir
+                  if (!acik || parmak == 0 || yapildi || zaman - basla < 350) return;
+                  yapildi = true;
+                  if (parmak == 1) c.begen();
+              else c.kaydir(parmak == 2);
               }
           }
           EOF
@@ -327,53 +428,9 @@ jobs:
           import android.app.Activity;
           import android.content.Intent;
           import android.content.pm.PackageManager;
+          import android.graphics.drawable.GradientDrawable;
           import android.os.Bundle;
           import android.provider.Settings;
           import android.widget.*;
 
-          public class MainActivity extends Activity {
-              @Override protected void onCreate(Bundle b) {
-                  super.onCreate(b);
-                  LinearLayout l = new LinearLayout(this);
-                  l.setOrientation(LinearLayout.VERTICAL);
-                  l.setPadding(40, 160, 40, 40);
-                  dugme(l, "1. Kamera izni ver", () -> requestPermissions(new String[]{
-                          Manifest.permission.CAMERA, "android.permission.POST_NOTIFICATIONS"}, 1));
-                  dugme(l, "2. Erisilebilirligi ac", () ->
-                          startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-                  dugme(l, "3. BASLAT", () -> {
-                      if (checkSelfPermission(Manifest.permission.CAMERA)
-                              != PackageManager.PERMISSION_GRANTED) mesaj("Once kamera izni ver");
-                      else if (CursorService.aktif == null) mesaj("Once erisilebilirligi ac");
-                      else startForegroundService(new Intent(this, CameraService.class));
-                  });
-                  dugme(l, "DURDUR", () -> stopService(new Intent(this, CameraService.class)));
-                  setContentView(l);
-              }
-
-              private void dugme(LinearLayout l, String yazi, Runnable is) {
-                  Button d = new Button(this);
-                  d.setText(yazi);
-                  d.setOnClickListener(v -> is.run());
-                  l.addView(d);
-              }
-
-              private void mesaj(String s) {
-                  Toast.makeText(this, s, Toast.LENGTH_LONG).show();
-              }
-          }
-          EOF
-
-          curl -fL -o app/src/main/assets/hand_landmarker.task https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
-      - name: APK derle
-        run: gradle assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ParmakMouse
-          path: app/build/outputs/apk/debug/app-debug.apk
-      - name: APK yayinla
-        run: gh release create "v${{ github.run_number }}" app/build/outputs/apk/debug/app-debug.apk --repo "${{ github.repository }}" --title APK --notes APK
-        env:
-          GH_TOKEN: ${{ github.token }}
-    permissions:
-      contents: write
+          public class MainActivity extends Ac
