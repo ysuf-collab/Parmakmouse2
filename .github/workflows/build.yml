@@ -433,4 +433,81 @@ jobs:
           import android.provider.Settings;
           import android.widget.*;
 
-          public class MainActivity extends Ac
+          public class MainActivity extends Activity {
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(LinearLayout.VERTICAL);
+                  l.setPadding(60, 180, 60, 60);
+                  ScrollView kaydir = new ScrollView(this);
+                  kaydir.setBackgroundColor(0xFF0F172A);
+                  kaydir.addView(l);
+                  yazi(l, "Parmak Mouse", 34, 0xFFFFFFFF);
+                  yazi(l, "İşaret parmağın: imleç\nBaş parmağın: tıklama\n2 parmak: sonraki Reels\nAçık el: önceki Reels\nBaşparmak yukarı: beğen", 17, 0xFF94A3B8);
+                  dugme(l, "1. Kamera izni", () -> requestPermissions(new String[]{
+                          Manifest.permission.CAMERA, "android.permission.POST_NOTIFICATIONS"}, 1));
+                  dugme(l, "2. Erişilebilirliği aç", () ->
+                          startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+                  dugme(l, "BAŞLAT", () -> {
+                      if (checkSelfPermission(Manifest.permission.CAMERA)
+                              != PackageManager.PERMISSION_GRANTED) mesaj("Once kamera izni ver");
+                      else if (CursorService.aktif == null) mesaj("Once erisilebilirligi ac");
+                      else startForegroundService(new Intent(this, CameraService.class));
+                  });
+                  Button[] rd = new Button[1];
+                  rd[0] = dugme(l, "Reels kaydırma: AÇIK", () -> {
+                      Reels.acik = !Reels.acik;
+                      rd[0].setText(Reels.acik ? "Reels kaydırma: AÇIK" : "Reels kaydırma: KAPALI");
+                  });
+                  rd[0].setText(Reels.acik ? "Reels kaydırma: AÇIK" : "Reels kaydırma: KAPALI");
+                  dugme(l, "DURDUR", () -> stopService(new Intent(this, CameraService.class)));
+                  setContentView(kaydir);
+              }
+
+              private void yazi(LinearLayout l, String metin, int boyut, int renk) {
+                  TextView t = new TextView(this);
+                  t.setText(metin);
+                  t.setTextSize(boyut);
+                  t.setTextColor(renk);
+                  t.setGravity(17);
+                  t.setPadding(0, 0, 0, 40);
+                  l.addView(t);
+              }
+
+              private Button dugme(LinearLayout l, String metin, Runnable is) {
+                  Button d = new Button(this);
+                  d.setText(metin);
+                  d.setTextSize(18);
+                  d.setAllCaps(false);
+                  d.setTextColor(0xFFFFFFFF);
+                  GradientDrawable arka = new GradientDrawable();
+                  arka.setCornerRadius(40);
+                  arka.setColor(metin.contains("BAŞLAT") ? 0xFF16A34A
+                          : metin.contains("DURDUR") ? 0xFFDC2626 : 0xFF2563EB);
+                  d.setBackground(arka);
+                  d.setOnClickListener(v -> is.run());
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 170);
+                  lp.setMargins(0, 20, 0, 20);
+                  l.addView(d, lp);
+                  return d;
+              }
+
+              private void mesaj(String s) {
+                  Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+              }
+          }
+          EOF
+
+          curl -fL -o app/src/main/assets/hand_landmarker.task https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+      - name: APK derle
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ParmakMouse
+          path: app/build/outputs/apk/debug/app-debug.apk
+      - name: APK yayinla
+        run: gh release create "v${{ github.run_number }}" app/build/outputs/apk/debug/app-debug.apk --repo "${{ github.repository }}" --title APK --notes APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+    permissions:
+      contents: write
