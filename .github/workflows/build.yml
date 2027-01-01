@@ -185,6 +185,18 @@ jobs:
                   });
               }
 
+              void yana(boolean sola) {
+                  imlec.post(() -> {
+                      Rect r = wm.getMaximumWindowMetrics().getBounds();
+                      Path yol = new Path();
+                      yol.moveTo(r.width() * (sola ? 0.85f : 0.15f), r.height() / 2f);
+                      yol.lineTo(r.width() * (sola ? 0.15f : 0.85f), r.height() / 2f);
+                      dispatchGesture(new GestureDescription.Builder()
+                              .addStroke(new GestureDescription.StrokeDescription(yol, 0, 200))
+                              .build(), null, null);
+                  });
+              }
+
               void begen() {
                   imlec.post(() -> {
                       Rect r = wm.getMaximumWindowMetrics().getBounds();
@@ -248,8 +260,10 @@ jobs:
               private long sonZaman;
               private boolean gpu;
               private final Reels reels = new Reels();
-              private float sx = -1, sy;
+              private float sx = -1, sy, onX, onY;
+              private float px = 0.5f, py = 0.5f; // imlec, ekran orani
               private boolean basili, hazir, kapandi;
+              private long bukuldu; // parmakla tik zamani
 
               @Override public void onCreate() {
                   super.onCreate();
@@ -332,29 +346,52 @@ jobs:
                               && p.get(4).y() < p.get(3).y() && p.get(4).y() < p.get(5).y() - 0.08f) {
                           parmak = 1; // basparmak yukari
                       }
+                      if (!i1 && !i2 && !i3 && i4) {
+                          // sadece serce = sola, serce + basparmak = saga
+                          parmak = uzak(p, 4, 5, w, h) > uzak(p, 0, 9, w, h) * 0.7 ? 6 : 5;
+                      }
                       reels.isle(parmak, t, c);
 
-                      // Sadece isaret parmagi acik olmali
-                      if (!acik(p, 8, 6, w, h) || acik(p, 12, 10, w, h)
-                              || acik(p, 16, 14, w, h) || acik(p, 20, 18, w, h)) {
-                          sifirla(c);
-                          return;
+                      // Imlec: diger parmaklar kapali olsun, isaret parmagi duz ya da kivrik olabilir
+                      if (i2 || i3 || i4 || parmak == 1) { sifirla(c); return; }
+
+                      float ix = p.get(8).x(), iy = p.get(8).y();
+                      if (sx < 0 || Math.hypot(ix - sx, iy - sy) > 0.25) {
+                          // el yeni goruldu ya da ani sicrama: imlec yerinde kalsin
+                          sx = ix; sy = iy; onX = ix; onY = iy;
+                      } else {
+                          float k = (float) Math.min(0.7, 0.15 + Math.hypot(ix - sx, iy - sy) * 6);
+                          sx += (ix - sx) * k;
+                          sy += (iy - sy) * k;
                       }
 
-                      float ox = sinirla((p.get(8).x() - 0.2f) / 0.6f);
-                      float oy = sinirla((p.get(8).y() - 0.2f) / 0.6f);
-                      if (sx < 0) { sx = ox; sy = oy; }
-                      else if (Math.hypot(ox - sx, oy - sy) > 0.004) {
-                          // hizli harekette hizli, yavasta sabit
-                          float k = (float) Math.min(0.9, 0.3 + Math.hypot(ox - sx, oy - sy) * 5);
-                          sx += (ox - sx) * k;
-                          sy += (oy - sy) * k;
+                      // bas parmak isaret parmaginin herhangi bir yerine degerse tik
+                      double yakin = Math.min(Math.min(uzak(p, 4, 5, w, h), uzak(p, 4, 6, w, h)),
+                              Math.min(uzak(p, 4, 7, w, h), uzak(p, 4, 8, w, h)));
+                      double oran = yakin / Math.max(uzak(p, 0, 9, w, h), 1);
+                      // duzluk: 1 = duz parmak, kucuk = bukuk
+                      double duz = uzak(p, 5, 8, w, h) / Math.max(uzak(p, 5, 6, w, h)
+                              + uzak(p, 6, 7, w, h) + uzak(p, 7, 8, w, h), 1);
+                      // fare gibi: parmagin ne kadar oynadiysa imlec o kadar oynar
+                      if (oran <= 0.6 || duz < 0.93) {
+                          onX = sx; onY = sy; // tiklarken imlec kaymasin
+                      } else if (Math.hypot(sx - onX, sy - onY) > 0.006) {
+                          px = sinirla(px + (sx - onX) * 2.2f);
+                          py = sinirla(py + (sy - onY) * 2.2f);
+                          onX = sx; onY = sy;
                       }
-                      c.tasi(sx, sy);
+                      c.tasi(px, py);
 
-                      double oran = uzak(p, 4, 5, w, h) / Math.max(uzak(p, 0, 9, w, h), 1);
-                      if (oran > 0.60) { hazir = true; basili = false; }
-                      else if (oran < 0.45 && hazir && !basili) { basili = true; c.tikla(); }
+                      if (oran > 0.5) { hazir = true; basili = false; }
+                      else if (oran < 0.3 && hazir && !basili) { basili = true; bukuldu = 0; c.tikla(); }
+
+                      // isaret parmagini bir kere bukup duzeltmek = tik
+                      if (duz < 0.8 && oran > 0.5) {
+                          if (bukuldu == 0) bukuldu = t;
+                      } else if (duz > 0.92) {
+                          if (bukuldu > 0 && t - bukuldu < 600 && !basili) c.tikla();
+                          bukuldu = 0;
+                      }
                   } catch (RuntimeException e) {
                       if (gpu) { el.close(); el = null; kur(false); }
                   } finally {
@@ -363,8 +400,8 @@ jobs:
               }
 
               private void sifirla(CursorService c) {
-                  c.gizle();
-                  sx = -1;
+                  sx = -1; // imlec ekranda oldugu yerde kalir
+                  bukuldu = 0;
                   hazir = false;
                   basili = false;
               }
@@ -404,7 +441,7 @@ jobs:
               private long basla;
               private boolean yapildi;
 
-              // hareket: 1 = begen, 2 = sonraki, 4 = onceki, 0 = yok
+              // hareket: 1 = begen, 2 = sonraki, 4 = onceki, 5 = sola, 6 = saga, 0 = yok
               void isle(int parmak, long zaman, CursorService c) {
                   if (parmak != son) {
                       son = parmak;
@@ -416,6 +453,7 @@ jobs:
                   if (!acik || parmak == 0 || yapildi || zaman - basla < 350) return;
                   yapildi = true;
                   if (parmak == 1) c.begen();
+              else if (parmak >= 5) c.yana(parmak == 5);
               else c.kaydir(parmak == 2);
               }
           }
@@ -443,7 +481,7 @@ jobs:
                   kaydir.setBackgroundColor(0xFF0F172A);
                   kaydir.addView(l);
                   yazi(l, "Parmak Mouse", 34, 0xFFFFFFFF);
-                  yazi(l, "İşaret parmağın: imleç\nBaş parmağın: tıklama\n2 parmak: sonraki Reels\nAçık el: önceki Reels\nBaşparmak yukarı: beğen", 17, 0xFF94A3B8);
+                  yazi(l, "İşaret parmağın: imleç\nParmağını çekince imleç yerinde kalır\nTıklama: baş parmağı işaret parmağına değdir\nveya işaret parmağını bir kere bük\n2 parmak: sonraki Reels\nAçık el: önceki Reels\nBaşparmak yukarı: beğen\nSerçe parmak: sola kaydır\nSerçe + başparmak: sağa kaydır", 17, 0xFF94A3B8);
                   dugme(l, "1. Kamera izni", () -> requestPermissions(new String[]{
                           Manifest.permission.CAMERA, "android.permission.POST_NOTIFICATIONS"}, 1));
                   dugme(l, "2. Erişilebilirliği aç", () ->
