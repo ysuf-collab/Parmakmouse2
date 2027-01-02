@@ -116,6 +116,7 @@ jobs:
               private WindowManager.LayoutParams lp;
               private WindowManager wm;
               private float x, y;
+              private boolean yesil;
 
               @Override protected void onServiceConnected() {
                   wm = getSystemService(WindowManager.class);
@@ -132,7 +133,7 @@ jobs:
                           ok.lineTo(52, 44);
                           ok.close();
                           p.setStyle(Paint.Style.FILL);
-                          p.setColor(Color.WHITE);
+                          p.setColor(yesil ? Color.GREEN : Color.WHITE);
                           c.drawPath(ok, p);
                           p.setStyle(Paint.Style.STROKE);
                           p.setStrokeWidth(5);
@@ -212,6 +213,8 @@ jobs:
 
               void tikla() {
                   imlec.post(() -> {
+                      yesil = true; imlec.invalidate();
+                      imlec.postDelayed(() -> { yesil = false; imlec.invalidate(); }, 250);
                       Path yol = new Path();
                       yol.moveTo(x, y);
                       dispatchGesture(new GestureDescription.Builder()
@@ -264,6 +267,7 @@ jobs:
               private float px = 0.5f, py = 0.5f; // imlec, ekran orani
               private boolean basili, hazir, kapandi;
               private long bukuldu; // parmakla tik zamani
+              private double taban; // bas parmagin normal uzakligi
 
               @Override public void onCreate() {
                   super.onCreate();
@@ -373,7 +377,8 @@ jobs:
                       double duz = uzak(p, 5, 8, w, h) / Math.max(uzak(p, 5, 6, w, h)
                               + uzak(p, 6, 7, w, h) + uzak(p, 7, 8, w, h), 1);
                       // fare gibi: parmagin ne kadar oynadiysa imlec o kadar oynar
-                      if (oran <= 0.6 || duz < 0.93) {
+                      if (taban == 0) taban = oran;
+                      if (oran < taban * 0.8 || basili || duz < 0.93) {
                           onX = sx; onY = sy; // tiklarken imlec kaymasin
                       } else if (Math.hypot(sx - onX, sy - onY) > 0.006) {
                           px = sinirla(px + (sx - onX) * 2.2f);
@@ -382,11 +387,16 @@ jobs:
                       }
                       c.tasi(px, py);
 
-                      if (oran > 0.5) { hazir = true; basili = false; }
-                      else if (oran < 0.3 && hazir && !basili) { basili = true; bukuldu = 0; c.tikla(); }
+                      // sabit esik yok: bas parmak normal yerinden belirgin yaklasinca tik
+                      if (!basili && oran < taban * 0.65 && taban - oran > 0.12) {
+                          basili = true; bukuldu = 0; c.tikla();
+                      } else if (basili && oran > taban * 0.8) {
+                          basili = false;
+                      }
+                      if (!basili) taban += (oran - taban) * (oran > taban ? 0.4 : 0.03);
 
                       // isaret parmagini bir kere bukup duzeltmek = tik
-                      if (duz < 0.8 && oran > 0.5) {
+                      if (duz < 0.85 && !basili) {
                           if (bukuldu == 0) bukuldu = t;
                       } else if (duz > 0.92) {
                           if (bukuldu > 0 && t - bukuldu < 600 && !basili) c.tikla();
@@ -402,6 +412,7 @@ jobs:
               private void sifirla(CursorService c) {
                   sx = -1; // imlec ekranda oldugu yerde kalir
                   bukuldu = 0;
+                  taban = 0;
                   hazir = false;
                   basili = false;
               }
