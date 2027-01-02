@@ -311,6 +311,9 @@ jobs:
                                               .build())
                                       .setRunningMode(RunningMode.VIDEO)
                                       .setNumHands(1)
+                                      .setMinHandDetectionConfidence(0.5f)
+                                      .setMinTrackingConfidence(0.35f)
+                                      .setMinHandPresenceConfidence(0.35f)
                                       .build());
                       gpu = gpuDene;
                   } catch (RuntimeException e) {
@@ -322,8 +325,8 @@ jobs:
               private void isle(ImageProxy g) {
                   try {
                       if (kapandi || el == null) return;
-                      // saniyede en fazla 20 kare: telefon isinmaz, kasmaz
-                      if (SystemClock.uptimeMillis() - sonZaman < 50) return;
+                      // saniyede en fazla 14 kare: telefon isinmaz, kasmaz
+                      if (SystemClock.uptimeMillis() - sonZaman < 70) return;
                       Bitmap ham = g.toBitmap();
                       Matrix m = new Matrix();
                       m.postRotate(g.getImageInfo().getRotationDegrees());
@@ -364,13 +367,13 @@ jobs:
                           // el yeni goruldu ya da ani sicrama: imlec yerinde kalsin
                           sx = ix; sy = iy; onX = ix; onY = iy;
                       } else {
-                          float k = (float) Math.min(0.7, 0.15 + Math.hypot(ix - sx, iy - sy) * 6);
+                          float k = (float) Math.min(0.8, 0.35 + Math.hypot(ix - sx, iy - sy) * 6);
                           sx += (ix - sx) * k;
                           sy += (iy - sy) * k;
                       }
 
                       // bas parmak isaret parmaginin herhangi bir yerine degerse tik
-                      double yakin = Math.min(Math.min(uzak(p, 4, 5, w, h), uzak(p, 4, 6, w, h)),
+                      double yakin = Math.min(uzak(p, 4, 6, w, h),
                               Math.min(uzak(p, 4, 7, w, h), uzak(p, 4, 8, w, h)));
                       double oran = yakin / Math.max(uzak(p, 0, 9, w, h), 1);
                       // duzluk: 1 = duz parmak, kucuk = bukuk
@@ -378,7 +381,7 @@ jobs:
                               + uzak(p, 6, 7, w, h) + uzak(p, 7, 8, w, h), 1);
                       // fare gibi: parmagin ne kadar oynadiysa imlec o kadar oynar
                       if (taban == 0) taban = oran;
-                      if (oran < taban * 0.8 || basili || duz < 0.93) {
+                      if (basili || (oran < taban * 0.75 && taban - oran > 0.08) || duz < 0.8) {
                           onX = sx; onY = sy; // tiklarken imlec kaymasin
                       } else if (Math.hypot(sx - onX, sy - onY) > 0.006) {
                           px = sinirla(px + (sx - onX) * 2.2f);
@@ -396,9 +399,9 @@ jobs:
                       if (!basili) taban += (oran - taban) * (oran > taban ? 0.4 : 0.03);
 
                       // isaret parmagini bir kere bukup duzeltmek = tik
-                      if (duz < 0.85 && !basili) {
+                      if (duz < 0.8 && !basili) {
                           if (bukuldu == 0) bukuldu = t;
-                      } else if (duz > 0.92) {
+                      } else if (duz > 0.88) {
                           if (bukuldu > 0 && t - bukuldu < 600 && !basili) c.tikla();
                           bukuldu = 0;
                       }
