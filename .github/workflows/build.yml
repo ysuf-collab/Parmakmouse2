@@ -163,6 +163,8 @@ jobs:
                       Rect r = wm.getMaximumWindowMetrics().getBounds();
                       x = ox * (r.width() - 1);
                       y = oy * (r.height() - 1);
+                      if (imlec.getVisibility() == View.VISIBLE
+                              && lp.x == (int) x - 3 && lp.y == (int) y - 3) return;
                       lp.x = (int) x - 3;
                       lp.y = (int) y - 3;
                       imlec.setVisibility(View.VISIBLE);
@@ -268,6 +270,9 @@ jobs:
               private boolean basili, hazir, kapandi;
               private long bukuldu; // parmakla tik zamani
               private double taban; // bas parmagin normal uzakligi
+              private int deger;
+              private long sonTik = -1000;
+              private boolean elVar;
 
               @Override public void onCreate() {
                   super.onCreate();
@@ -325,8 +330,8 @@ jobs:
               private void isle(ImageProxy g) {
                   try {
                       if (kapandi || el == null) return;
-                      // saniyede en fazla 14 kare: telefon isinmaz, kasmaz
-                      if (SystemClock.uptimeMillis() - sonZaman < 70) return;
+                      // el varken saniyede 12, yokken 4 kare: telefon isinmaz, kasmaz
+                      if (SystemClock.uptimeMillis() - sonZaman < (elVar ? 80 : 250)) return;
                       Bitmap ham = g.toBitmap();
                       Matrix m = new Matrix();
                       m.postRotate(g.getImageInfo().getRotationDegrees());
@@ -338,6 +343,7 @@ jobs:
                               el.detectForVideo(new BitmapImageBuilder(b).build(), t).landmarks();
                       CursorService c = CursorService.aktif;
                       if (c == null) return;
+                      elVar = !eller.isEmpty();
                       if (eller.isEmpty()) { reels.isle(0, t, c); sifirla(c); return; }
                       List<NormalizedLandmark> p = eller.get(0);
                       int w = b.getWidth(), h = b.getHeight();
@@ -391,15 +397,17 @@ jobs:
                       c.tasi(px, py);
 
                       // sabit esik yok: bas parmak normal yerinden belirgin yaklasinca tik
-                      if (!basili && oran < taban * 0.65 && taban - oran > 0.12) {
-                          basili = true; bukuldu = 0; c.tikla();
+                      boolean degiyor = oran < taban * 0.65 && oran < 0.3 && taban - oran > 0.12;
+                      deger = degiyor ? deger + 1 : 0;
+                      if (!basili && deger >= 2 && t - sonTik > 450) {
+                          basili = true; bukuldu = 0; sonTik = t; c.tikla();
                       } else if (basili && oran > taban * 0.8) {
                           basili = false;
                       }
                       if (!basili) taban += (oran - taban) * (oran > taban ? 0.4 : 0.03);
 
                       // isaret parmagini bir kere bukup duzeltmek = tik
-                      if (duz < 0.8 && !basili) {
+                      if (Reels.bukTik && duz < 0.8 && !basili) {
                           if (bukuldu == 0) bukuldu = t;
                       } else if (duz > 0.88) {
                           if (bukuldu > 0 && t - bukuldu < 600 && !basili) c.tikla();
@@ -416,6 +424,7 @@ jobs:
                   sx = -1; // imlec ekranda oldugu yerde kalir
                   bukuldu = 0;
                   taban = 0;
+                  deger = 0;
                   hazir = false;
                   basili = false;
               }
@@ -451,6 +460,7 @@ jobs:
           // 2 parmak = sonraki video, acik el = onceki video, basparmak yukari = begen
           final class Reels {
               static volatile boolean acik = true;
+              static volatile boolean bukTik = false; // parmak bukunce tik
               private int son;
               private long basla;
               private boolean yapildi;
@@ -495,7 +505,7 @@ jobs:
                   kaydir.setBackgroundColor(0xFF0F172A);
                   kaydir.addView(l);
                   yazi(l, "Parmak Mouse", 34, 0xFFFFFFFF);
-                  yazi(l, "İşaret parmağın: imleç\nParmağını çekince imleç yerinde kalır\nTıklama: baş parmağı işaret parmağına değdir\nveya işaret parmağını bir kere bük\n2 parmak: sonraki Reels\nAçık el: önceki Reels\nBaşparmak yukarı: beğen\nSerçe parmak: sola kaydır\nSerçe + başparmak: sağa kaydır", 17, 0xFF94A3B8);
+                  yazi(l, "İşaret parmağın: imleç\nParmağını çekince imleç yerinde kalır\nTıklama: baş parmağı işaret parmağına değdir\n(bükerek tık aşağıdan açılır)\n2 parmak: sonraki Reels\nAçık el: önceki Reels\nBaşparmak yukarı: beğen\nSerçe parmak: sola kaydır\nSerçe + başparmak: sağa kaydır", 17, 0xFF94A3B8);
                   dugme(l, "1. Kamera izni", () -> requestPermissions(new String[]{
                           Manifest.permission.CAMERA, "android.permission.POST_NOTIFICATIONS"}, 1));
                   dugme(l, "2. Erişilebilirliği aç", () ->
@@ -512,6 +522,12 @@ jobs:
                       rd[0].setText(Reels.acik ? "Reels kaydırma: AÇIK" : "Reels kaydırma: KAPALI");
                   });
                   rd[0].setText(Reels.acik ? "Reels kaydırma: AÇIK" : "Reels kaydırma: KAPALI");
+                  Button[] bt = new Button[1];
+                  bt[0] = dugme(l, "Parmak bükerek tık: KAPALI", () -> {
+                      Reels.bukTik = !Reels.bukTik;
+                      bt[0].setText(Reels.bukTik ? "Parmak bükerek tık: AÇIK" : "Parmak bükerek tık: KAPALI");
+                  });
+                  bt[0].setText(Reels.bukTik ? "Parmak bükerek tık: AÇIK" : "Parmak bükerek tık: KAPALI");
                   dugme(l, "DURDUR", () -> stopService(new Intent(this, CameraService.class)));
                   setContentView(kaydir);
               }
