@@ -270,7 +270,7 @@ jobs:
               private boolean basili, hazir, kapandi;
               private long bukuldu; // parmakla tik zamani
               private double taban; // bas parmagin normal uzakligi
-              private int deger;
+              private long deger; // bas parmak ne zamandan beri degiyor
               private long sonTik = -1000;
               private boolean elVar;
 
@@ -397,9 +397,11 @@ jobs:
                       c.tasi(px, py);
 
                       // sabit esik yok: bas parmak normal yerinden belirgin yaklasinca tik
-                      boolean degiyor = oran < taban * 0.65 && oran < 0.3 && taban - oran > 0.12;
-                      deger = degiyor ? deger + 1 : 0;
-                      if (!basili && deger >= 2 && t - sonTik > 450) {
+                      // sadece isaret parmagi duzken ve degdirip 0.4 sn tutunca tik
+                      boolean degiyor = i1 && oran < taban * 0.65 && oran < 0.3 && taban - oran > 0.12;
+                      if (!degiyor) deger = 0;
+                      else if (deger == 0) deger = t;
+                      if (!basili && deger > 0 && t - deger >= 400 && t - sonTik > 700) {
                           basili = true; bukuldu = 0; sonTik = t; c.tikla();
                       } else if (basili && oran > taban * 0.8) {
                           basili = false;
@@ -473,8 +475,8 @@ jobs:
                       yapildi = false;
                       return;
                   }
-                  // ayni hareket 0.35 saniye tutulunca bir kez kaydirir
-                  if (!acik || parmak == 0 || yapildi || zaman - basla < 350) return;
+                  // ayni hareket 0.7 saniye tutulunca bir kez kaydirir
+                  if (!acik || parmak == 0 || yapildi || zaman - basla < 700) return;
                   yapildi = true;
                   if (parmak == 1) c.begen();
               else if (parmak >= 5) c.yana(parmak == 5);
@@ -505,7 +507,7 @@ jobs:
                   kaydir.setBackgroundColor(0xFF0F172A);
                   kaydir.addView(l);
                   yazi(l, "Parmak Mouse", 34, 0xFFFFFFFF);
-                  yazi(l, "İşaret parmağın: imleç\nParmağını çekince imleç yerinde kalır\nTıklama: baş parmağı işaret parmağına değdir\n(bükerek tık aşağıdan açılır)\n2 parmak: sonraki Reels\nAçık el: önceki Reels\nBaşparmak yukarı: beğen\nSerçe parmak: sola kaydır\nSerçe + başparmak: sağa kaydır", 17, 0xFF94A3B8);
+                  yazi(l, "İşaret parmağın: imleç\nParmağını çekince imleç yerinde kalır\nTıklama: baş parmağı işarete değdirip yarım saniye tut\n(bükerek tık aşağıdan açılır)\n2 parmak: sonraki Reels\nAçık el: önceki Reels\nBaşparmak yukarı: beğen\nSerçe parmak: sola kaydır\nSerçe + başparmak: sağa kaydır", 17, 0xFF94A3B8);
                   dugme(l, "1. Kamera izni", () -> requestPermissions(new String[]{
                           Manifest.permission.CAMERA, "android.permission.POST_NOTIFICATIONS"}, 1));
                   dugme(l, "2. Erişilebilirliği aç", () ->
